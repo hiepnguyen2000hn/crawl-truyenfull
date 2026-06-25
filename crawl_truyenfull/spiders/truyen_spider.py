@@ -14,10 +14,7 @@ class TruyenSpider(scrapy.Spider):
         if url is None:
             raise ValueError("Thiếu argument url. Dùng: scrapy crawl truyen -a url=<URL>")
         self.start_requests_from_url(url)
-        self.start_url = url
-
-    def start_requests(self):
-        yield scrapy.Request(url=self.start_url, callback=self.parse)
+        self.start_urls = [url]
 
     def start_requests_from_url(self, url: str):
         if ALLOWED_DOMAIN not in url:
@@ -25,11 +22,13 @@ class TruyenSpider(scrapy.Spider):
 
     def parse(self, response):
         item = ChapterItem()
-        item["story_title"] = response.css("h3.title a::text").get()
-        item["chapter_title"] = response.css("a.chapter-title::text").get()
+        item["story_title"] = response.css("a.truyen-title::text").get()
+        item["chapter_title"] = " ".join(
+            " ".join(response.css("a.chapter-title *::text").getall()).split()
+        )
         item["chapter_url"] = response.url
         item["next_chapter_url"] = response.css("a#next_chap::attr(href)").get()
-        item["content"] = "\n".join(
-            response.css("div#chapter-c *::text").getall()
+        item["content"] = "".join(
+            response.css("div.chapter-c ::text").getall()
         ).strip()
         yield item

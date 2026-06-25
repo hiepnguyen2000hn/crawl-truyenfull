@@ -19,9 +19,9 @@ def test_pipeline_writes_json(tmp_path, monkeypatch):
     item["next_chapter_url"] = None
     item["content"] = "Nội dung..."
 
-    pipeline.open_spider(spider)
-    pipeline.process_item(item, spider)
-    pipeline.close_spider(spider)
+    pipeline.open_spider()
+    pipeline.process_item(item)
+    pipeline.close_spider()
 
     lines = out.read_text(encoding="utf-8").strip().splitlines()
     assert len(lines) == 1

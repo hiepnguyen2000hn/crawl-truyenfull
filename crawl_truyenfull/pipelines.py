@@ -5,14 +5,14 @@ OUTPUT_PATH = os.path.join("output", "chapters.json")
 
 
 class JsonWriterPipeline:
-    def open_spider(self, spider):
+    def open_spider(self):
         os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
         self.file = open(OUTPUT_PATH, "w", encoding="utf-8")
 
-    def close_spider(self, spider):
+    def close_spider(self):
         self.file.close()
 
-    def process_item(self, item, spider):
+    def process_item(self, item):
         line = json.dumps(dict(item), ensure_ascii=False)
         self.file.write(line + "\n")
         return item

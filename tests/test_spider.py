@@ -10,9 +10,9 @@ SAMPLE_HTML = """
 <html>
 <head><title>Test</title></head>
 <body>
-  <h3 class="title"><a href="/ten-truyen/">Tên Truyện</a></h3>
-  <a class="chapter-title" href="/ten-truyen/chuong-1/">Chương 1: Bắt đầu</a>
-  <div id="chapter-c">Nội dung chương 1...</div>
+  <a class="truyen-title" href="/ten-truyen/">Tên Truyện</a>
+  <a class="chapter-title" href="/ten-truyen/chuong-1/"><span>Chương </span>1</a>
+  <div class="chapter-c">Nội dung chương 1...</div>
   <a id="next_chap" href="/ten-truyen/chuong-2/">Chương sau</a>
 </body>
 </html>
@@ -41,9 +41,9 @@ def test_spider_parses_chapter():
 def test_spider_handles_missing_next_chapter():
     html = """
     <html><body>
-      <h3 class="title"><a>Tên Truyện</a></h3>
+      <a class="truyen-title">Tên Truyện</a>
       <a class="chapter-title">Chương cuối</a>
-      <div id="chapter-c">Nội dung...</div>
+      <div class="chapter-c">Nội dung...</div>
     </body></html>
     """.encode("utf-8")
     spider = TruyenSpider(url=SAMPLE_URL)
