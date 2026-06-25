@@ -10,67 +10,64 @@ from crawl_truyenfull.pipelines import OUTPUT_DIR
 ALLOWED_DOMAIN = "truyenfull.today"
 
 
-def _chapter_file(url: str) -> str:
-    parts = urlparse(url).path.strip("/").split("/")
-    story_slug = parts[0] if len(parts) > 0 else "unknown"
-    chapter_slug = parts[1] if len(parts) > 1 else "chapter"
-    return os.path.join(OUTPUT_DIR, story_slug, f"{chapter_slug}.json")
+def _story_slug(url: str) -> str:
+    return urlparse(url).path.strip("/").split("/")[0]
+
+
+def _chapter_file(story_slug: str, chapter_num: int) -> str:
+    return os.path.join(OUTPUT_DIR, story_slug, f"chuong-{chapter_num}.json")
+
+
+def _chapter_url(story_url: str, chapter_num: int) -> str:
+    base = story_url.rstrip("/")
+    return f"{base}/chuong-{chapter_num}/"
 
 
 class TruyenSpider(scrapy.Spider):
     name = "truyen"
     allowed_domains = [ALLOWED_DOMAIN]
 
-    def __init__(self, url=None, chapters="1", *args, **kwargs):
+    def __init__(self, url=None, start="1", end=None, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if url is None:
-            raise ValueError("Thiếu argument url. Dùng: scrapy crawl truyen -a url=<URL>")
-        self.start_requests_from_url(url)
-        self.max_chapters = None if chapters == "all" else int(chapters)
-        self.crawled_count = 0
-        self._skipped = 0
-        # Resolve starting URL — skip qua các chương đã crawl trước khi request
-        self.start_urls = [self._resolve_start_url(url, self.max_chapters)]
-
-    def start_requests_from_url(self, url: str):
+            raise ValueError(
+                "Thiếu argument url.\n"
+                "Dùng: scrapy crawl truyen -a url=https://truyenfull.today/ten-truyen/ -a start=1 -a end=10"
+            )
         if ALLOWED_DOMAIN not in url:
             raise ValueError(f"URL không hợp lệ: phải là URL từ {ALLOWED_DOMAIN}")
+        if end is None:
+            raise ValueError("Thiếu argument end. Dùng: -a end=10 hoặc -a end=all")
 
-    def _resolve_start_url(self, url: str, max_chapters) -> str:
-        """Nhảy qua các chương đã có file, trả về URL chương chưa crawl đầu tiên."""
-        current = url
-        while current:
-            path = _chapter_file(current)
-            if not os.path.exists(path):
-                break
-            self.logger.info(f"Bỏ qua (đã crawl): {current}")
-            self._skipped = getattr(self, "_skipped", 0) + 1
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-            next_url = data.get("next_chapter_url")
-            if not next_url:
-                return current  # chương cuối đã crawl, crawl lại để biết
-            if max_chapters is not None and self._skipped >= max_chapters:
-                return next_url
-            current = next_url
-        return current
+        self.story_url = url.rstrip("/") + "/"
+        self.slug = _story_slug(url)
+        self.start_chapter = int(start)
+        self.end_chapter = None if end == "all" else int(end)
+        self.current_chapter = self.start_chapter
+        self.start_urls = [_chapter_url(self.story_url, self.start_chapter)]
 
     def parse(self, response):
-        item = ChapterItem()
-        item["story_title"] = response.css("a.truyen-title::text").get()
-        item["chapter_title"] = " ".join(
-            " ".join(response.css("a.chapter-title *::text").getall()).split()
-        )
-        item["chapter_url"] = response.url
-        item["next_chapter_url"] = response.css("a#next_chap::attr(href)").get()
-        item["content"] = "".join(
-            response.css("div.chapter-c ::text").getall()
-        ).strip()
-        yield item
+        path = _chapter_file(self.slug, self.current_chapter)
 
-        self.crawled_count += 1
-        total = self.crawled_count + getattr(self, "_skipped", 0)
-        if item["next_chapter_url"] and (
-            self.max_chapters is None or total < self.max_chapters
-        ):
-            yield scrapy.Request(item["next_chapter_url"], callback=self.parse)
+        if os.path.exists(path):
+            self.logger.info(f"Bỏ qua (đã crawl): chuong-{self.current_chapter}")
+        else:
+            item = ChapterItem()
+            item["story_title"] = response.css("a.truyen-title::text").get()
+            item["chapter_title"] = " ".join(
+                " ".join(response.css("a.chapter-title *::text").getall()).split()
+            )
+            item["chapter_url"] = response.url
+            item["next_chapter_url"] = response.css("a#next_chap::attr(href)").get()
+            item["content"] = "".join(
+                response.css("div.chapter-c ::text").getall()
+            ).strip()
+            yield item
+
+        self.current_chapter += 1
+        if self.end_chapter is None or self.current_chapter <= self.end_chapter:
+            next_url = _chapter_url(self.story_url, self.current_chapter)
+            # Dừng nếu không còn chương tiếp (kiểm tra next_chap trên trang)
+            has_next = response.css("a#next_chap").get() is not None
+            if has_next or os.path.exists(_chapter_file(self.slug, self.current_chapter)):
+                yield scrapy.Request(next_url, callback=self.parse)
