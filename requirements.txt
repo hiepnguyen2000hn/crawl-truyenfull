@@ -1,2 +1,5 @@
 scrapy>=2.11
 pytest>=8.0
+requests>=2.31
+boto3>=1.34
+python-dotenv>=1.0

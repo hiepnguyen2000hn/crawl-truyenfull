@@ -1,0 +1,7 @@
+name = "truyen-app"
+compatibility_date = "2024-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "truyen-db"
+database_id = "0a67b019-7b32-442e-81df-43faf0efa799"

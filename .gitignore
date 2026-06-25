@@ -3,3 +3,7 @@ __pycache__/
 *.pyc
 .scrapy/
 .superpowers/
+.env
+.venv/
+.wrangler/
+chapters/
