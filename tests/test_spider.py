@@ -1,4 +1,5 @@
 import pytest
+import scrapy
 from scrapy.http import HtmlResponse, Request
 
 from crawl_truyenfull.spiders.truyen_spider import TruyenSpider
@@ -13,7 +14,7 @@ SAMPLE_HTML = """
   <a class="truyen-title" href="/ten-truyen/">Tên Truyện</a>
   <a class="chapter-title" href="/ten-truyen/chuong-1/"><span>Chương </span>1</a>
   <div class="chapter-c">Nội dung chương 1...</div>
-  <a id="next_chap" href="/ten-truyen/chuong-2/">Chương sau</a>
+  <a id="next_chap" href="https://truyenfull.today/ten-truyen/chuong-2/">Chương sau</a>
 </body>
 </html>
 """.encode("utf-8")
@@ -57,3 +58,23 @@ def test_spider_handles_missing_next_chapter():
 def test_spider_rejects_invalid_url():
     with pytest.raises(ValueError, match="URL không hợp lệ"):
         TruyenSpider(url="https://google.com/khong-phai-truyen")
+
+
+def test_spider_follows_next_chapter_when_chapters_all():
+    spider = TruyenSpider(url=SAMPLE_URL, chapters="all")
+    response = fake_response()
+    outputs = list(spider.parse(response))
+
+    # 1 item + 1 request tới chương tiếp
+    requests = [o for o in outputs if isinstance(o, scrapy.Request)]
+    assert len(requests) == 1
+    assert "chuong-2" in requests[0].url
+
+
+def test_spider_stops_after_n_chapters():
+    spider = TruyenSpider(url=SAMPLE_URL, chapters="1")
+    response = fake_response()
+    outputs = list(spider.parse(response))
+
+    requests = [o for o in outputs if isinstance(o, scrapy.Request)]
+    assert len(requests) == 0

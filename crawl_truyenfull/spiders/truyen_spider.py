@@ -9,12 +9,15 @@ class TruyenSpider(scrapy.Spider):
     name = "truyen"
     allowed_domains = [ALLOWED_DOMAIN]
 
-    def __init__(self, url=None, *args, **kwargs):
+    def __init__(self, url=None, chapters="1", *args, **kwargs):
         super().__init__(*args, **kwargs)
         if url is None:
             raise ValueError("Thiếu argument url. Dùng: scrapy crawl truyen -a url=<URL>")
         self.start_requests_from_url(url)
         self.start_urls = [url]
+        # chapters="all" hoặc số lượng cụ thể, ví dụ chapters="10"
+        self.max_chapters = None if chapters == "all" else int(chapters)
+        self.crawled_count = 0
 
     def start_requests_from_url(self, url: str):
         if ALLOWED_DOMAIN not in url:
@@ -32,3 +35,9 @@ class TruyenSpider(scrapy.Spider):
             response.css("div.chapter-c ::text").getall()
         ).strip()
         yield item
+
+        self.crawled_count += 1
+        if item["next_chapter_url"] and (
+            self.max_chapters is None or self.crawled_count < self.max_chapters
+        ):
+            yield scrapy.Request(item["next_chapter_url"], callback=self.parse)
