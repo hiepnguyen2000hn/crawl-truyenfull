@@ -2,23 +2,31 @@ import pytest
 import scrapy
 from scrapy.http import HtmlResponse, Request
 
-from crawl_truyenfull.items import ChapterItem
+from crawl_truyenfull.items import ChapterItem, StoryItem
 from crawl_truyenfull.spiders.truyen_spider import TruyenSpider, _chapter_url
 
 STORY_URL = "https://truyenfull.today/ten-truyen/"
 CHAPTER_1_URL = "https://truyenfull.today/ten-truyen/chuong-1/"
 
-SAMPLE_HTML = """
-<!DOCTYPE html>
-<html>
-<head><title>Test</title></head>
-<body>
-  <a class="truyen-title" href="/ten-truyen/">Tên Truyện</a>
-  <a class="chapter-title" href="/ten-truyen/chuong-1/"><span>Chương </span>1</a>
+INDEX_HTML = """
+<html><body>
+  <h3 class="title">Tên Truyện</h3>
+  <a itemprop="author">Tác Giả</a>
+  <a itemprop="genre">Tiên Hiệp</a>
+  <a itemprop="genre">Huyền Huyễn</a>
+  <span class="text-success">Full</span>
+  <div class="desc-text desc-text-full"><p>Mô tả truyện.</p></div>
+  <img itemprop="image" src="https://example.com/cover.jpg"/>
+</body></html>
+""".encode("utf-8")
+
+CHAPTER_HTML = """
+<html><body>
+  <a class="truyen-title">Tên Truyện</a>
+  <a class="chapter-title"><span>Chương </span>1</a>
   <div class="chapter-c">Nội dung chương 1...</div>
-  <a id="next_chap" href="https://truyenfull.today/ten-truyen/chuong-2/">Chương sau</a>
-</body>
-</html>
+  <a id="next_chap" href="https://truyenfull.today/ten-truyen/chuong-2/">Tiếp</a>
+</body></html>
 """.encode("utf-8")
 
 LAST_CHAPTER_HTML = """
@@ -30,9 +38,8 @@ LAST_CHAPTER_HTML = """
 """.encode("utf-8")
 
 
-def fake_response(url=CHAPTER_1_URL, body=SAMPLE_HTML):
-    request = Request(url=url)
-    return HtmlResponse(url=url, body=body, request=request)
+def fake_response(url, body):
+    return HtmlResponse(url=url, body=body, request=Request(url=url))
 
 
 def test_chapter_url_builder():
@@ -42,45 +49,69 @@ def test_chapter_url_builder():
         "https://truyenfull.today/ten-truyen/chuong-5/"
 
 
-def test_spider_parses_chapter():
+def test_parse_index_yields_story_item():
     spider = TruyenSpider(url=STORY_URL, start="1", end="5")
-    response = fake_response()
+    response = fake_response(STORY_URL, INDEX_HTML)
     outputs = list(spider.parse(response))
 
-    items = [o for o in outputs if isinstance(o, ChapterItem)]
-    assert len(items) == 1
-    item = items[0]
-    assert item["story_title"] == "Tên Truyện"
-    assert item["chapter_title"] == "Chương 1"
-    assert item["chapter_url"] == CHAPTER_1_URL
-    assert "Nội dung chương 1" in item["content"]
+    story_items = [o for o in outputs if isinstance(o, StoryItem)]
+    assert len(story_items) == 1
+    item = story_items[0]
+    assert item["title"] == "Tên Truyện"
+    assert item["author"] == "Tác Giả"
+    assert item["categories"] == ["Tiên Hiệp", "Huyền Huyễn"]
+    assert item["status"] == "Full"
+    assert "Mô tả" in item["description"]
+    assert item["cover_url"] == "https://example.com/cover.jpg"
+    assert item["story_url"] == STORY_URL
 
 
-def test_spider_follows_next_chapter():
+def test_parse_index_yields_chapter_request():
     spider = TruyenSpider(url=STORY_URL, start="1", end="5")
-    response = fake_response()
+    response = fake_response(STORY_URL, INDEX_HTML)
     outputs = list(spider.parse(response))
 
     requests = [o for o in outputs if isinstance(o, scrapy.Request)]
     assert len(requests) == 1
-    assert requests[0].url == "https://truyenfull.today/ten-truyen/chuong-2/"
+    assert requests[0].url == CHAPTER_1_URL
 
 
-def test_spider_stops_at_end_chapter():
+def test_parse_chapter_yields_item():
+    spider = TruyenSpider(url=STORY_URL, start="1", end="5")
+    response = fake_response(CHAPTER_1_URL, CHAPTER_HTML)
+    outputs = list(spider.parse_chapter(response))
+
+    items = [o for o in outputs if isinstance(o, ChapterItem)]
+    assert len(items) == 1
+    assert items[0]["chapter_title"] == "Chương 1"
+
+
+def test_parse_chapter_follows_next():
+    spider = TruyenSpider(url=STORY_URL, start="1", end="5")
+    response = fake_response(CHAPTER_1_URL, CHAPTER_HTML)
+    outputs = list(spider.parse_chapter(response))
+
+    requests = [o for o in outputs if isinstance(o, scrapy.Request)]
+    assert len(requests) == 1
+    assert "chuong-2" in requests[0].url
+
+
+def test_parse_chapter_stops_at_end():
     spider = TruyenSpider(url=STORY_URL, start="1", end="1")
-    response = fake_response()
-    outputs = list(spider.parse(response))
+    response = fake_response(CHAPTER_1_URL, CHAPTER_HTML)
+    outputs = list(spider.parse_chapter(response))
 
     requests = [o for o in outputs if isinstance(o, scrapy.Request)]
     assert len(requests) == 0
 
 
-def test_spider_stops_at_last_chapter():
-    spider = TruyenSpider(url=STORY_URL, start="1", end="5")
+def test_parse_chapter_stops_at_last():
+    spider = TruyenSpider(url=STORY_URL, start="5", end="5")
     spider.current_chapter = 5
-    response = fake_response(url="https://truyenfull.today/ten-truyen/chuong-5/",
-                              body=LAST_CHAPTER_HTML)
-    outputs = list(spider.parse(response))
+    response = fake_response(
+        "https://truyenfull.today/ten-truyen/chuong-5/", LAST_CHAPTER_HTML
+    )
+    outputs = list(spider.parse_chapter(response))
 
     requests = [o for o in outputs if isinstance(o, scrapy.Request)]
     assert len(requests) == 0

@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 import scrapy
 
-from crawl_truyenfull.items import ChapterItem
+from crawl_truyenfull.items import ChapterItem, StoryItem
 from crawl_truyenfull.pipelines import OUTPUT_DIR
 
 ALLOWED_DOMAIN = "truyenfull.today"
@@ -19,8 +19,7 @@ def _chapter_file(story_slug: str, chapter_num: int) -> str:
 
 
 def _chapter_url(story_url: str, chapter_num: int) -> str:
-    base = story_url.rstrip("/")
-    return f"{base}/chuong-{chapter_num}/"
+    return f"{story_url.rstrip('/')}/chuong-{chapter_num}/"
 
 
 class TruyenSpider(scrapy.Spider):
@@ -44,9 +43,38 @@ class TruyenSpider(scrapy.Spider):
         self.start_chapter = int(start)
         self.end_chapter = None if end == "all" else int(end)
         self.current_chapter = self.start_chapter
-        self.start_urls = [_chapter_url(self.story_url, self.start_chapter)]
+        # Bắt đầu bằng trang truyện để lấy metadata
+        self.start_urls = [self.story_url]
 
     def parse(self, response):
+        """Parse trang chủ truyện → lưu index.json → bắt đầu crawl chương."""
+        index_path = os.path.join(OUTPUT_DIR, self.slug, "index.json")
+        if not os.path.exists(index_path):
+            item = StoryItem()
+            item["title"] = response.css("h3.title::text").get()
+            item["author"] = response.css("a[itemprop='author']::text").get()
+            item["categories"] = list(dict.fromkeys(
+                response.css("a[itemprop='genre']::text").getall()
+            ))
+            item["status"] = (
+                response.css(".text-success::text").get()
+                or response.css(".text-primary::text").get()
+            )
+            item["description"] = " ".join(
+                response.css(".desc-text *::text").getall()
+            ).strip()
+            item["cover_url"] = response.css("img[itemprop='image']::attr(src)").get()
+            item["story_url"] = self.story_url
+            yield item
+        else:
+            self.logger.info(f"index.json đã có, bỏ qua fetch metadata")
+
+        yield scrapy.Request(
+            _chapter_url(self.story_url, self.start_chapter),
+            callback=self.parse_chapter,
+        )
+
+    def parse_chapter(self, response):
         path = _chapter_file(self.slug, self.current_chapter)
 
         if os.path.exists(path):
@@ -66,8 +94,9 @@ class TruyenSpider(scrapy.Spider):
 
         self.current_chapter += 1
         if self.end_chapter is None or self.current_chapter <= self.end_chapter:
-            next_url = _chapter_url(self.story_url, self.current_chapter)
-            # Dừng nếu không còn chương tiếp (kiểm tra next_chap trên trang)
             has_next = response.css("a#next_chap").get() is not None
             if has_next or os.path.exists(_chapter_file(self.slug, self.current_chapter)):
-                yield scrapy.Request(next_url, callback=self.parse)
+                yield scrapy.Request(
+                    _chapter_url(self.story_url, self.current_chapter),
+                    callback=self.parse_chapter,
+                )
