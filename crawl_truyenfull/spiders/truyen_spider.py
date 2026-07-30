@@ -1,13 +1,13 @@
 import json
 import os
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 import scrapy
 
 from crawl_truyenfull.items import ChapterItem, StoryItem
 from crawl_truyenfull.pipelines import OUTPUT_DIR
 
-ALLOWED_DOMAIN = "truyenfull.today"
+ALLOWED_DOMAINS = ["truyenfull.today", "truyenfull.live"]
 
 
 def _story_slug(url: str) -> str:
@@ -24,7 +24,7 @@ def _chapter_url(story_url: str, chapter_num: int) -> str:
 
 class TruyenSpider(scrapy.Spider):
     name = "truyen"
-    allowed_domains = [ALLOWED_DOMAIN]
+    allowed_domains = ALLOWED_DOMAINS
 
     def __init__(self, url=None, start="1", end=None, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -33,8 +33,11 @@ class TruyenSpider(scrapy.Spider):
                 "Thiếu argument url.\n"
                 "Dùng: scrapy crawl truyen -a url=https://truyenfull.today/ten-truyen/ -a start=1 -a end=10"
             )
-        if ALLOWED_DOMAIN not in url:
-            raise ValueError(f"URL không hợp lệ: phải là URL từ {ALLOWED_DOMAIN}")
+        parsed = urlparse(url)
+        if not any(d in parsed.netloc for d in ALLOWED_DOMAINS):
+            raise ValueError(f"URL không hợp lệ: phải là URL từ {ALLOWED_DOMAINS}")
+        # Strip UTM params and query string
+        url = urlunparse(parsed._replace(query="", fragment=""))
         if end is None:
             raise ValueError("Thiếu argument end. Dùng: -a end=10 hoặc -a end=all")
 

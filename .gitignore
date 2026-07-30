@@ -1,4 +1,4 @@
-output/*.json
+output/
 __pycache__/
 *.pyc
 .scrapy/
